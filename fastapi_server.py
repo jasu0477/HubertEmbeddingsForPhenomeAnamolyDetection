@@ -5,9 +5,12 @@ from fastapi import FastAPI, File, UploadFile, Form, HTTPException
 from fastapi.responses import JSONResponse
 import tempfile
 import torch
+import librosa
+import soundfile as sf
 from contextlib import asynccontextmanager
 
 from hubert_scoring import PhonologyScorer
+from clean_audio import enhance_audio
 
 # Global variable to hold the model
 scorer = None
@@ -34,9 +37,11 @@ app = FastAPI(
 async def analyze_audio(
     audio: UploadFile = File(..., description="Audio file to analyze (.wav format recommended)"),
     word: str = Form(..., description="Target word to test against"),
+    clean: bool = Form(True, description="Whether to apply noise reduction and cleaning before scoring"),
 ):
     """
     Analyzes the pronunciation of a word in an uploaded audio file using the HuBERT model.
+    Optionally cleans the audio before scoring.
     """
     if not word:
         raise HTTPException(status_code=400, detail="Target word is required.")
@@ -50,26 +55,42 @@ async def analyze_audio(
             tmp_upload.write(content)
             tmp_upload_name = tmp_upload.name
 
+        tmp_clean_name = None
+
+        if clean:
+            # Load and clean the audio
+            y, sr = librosa.load(tmp_upload_name, sr=16000, mono=True)
+            y_clean = enhance_audio(y, 16000)
+            
+            # Save the cleaned audio to a new temporary file
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_clean:
+                tmp_clean_name = tmp_clean.name
+            
+            sf.write(tmp_clean_name, y_clean, 16000)
+            analysis_path = tmp_clean_name
+        else:
+            analysis_path = tmp_upload_name
+
         # Run HuBERT scoring
-        # Note: We rely on the simple default behavior. For an advanced deployment,
-        # reference files for each word might already be cached or need to be fit here.
-        
-        # Here we just predict severity directly. 
-        # If references aren't fit beforehand, `predict_severity` might return 0.0.
-        score, dist = scorer.predict_severity(tmp_upload_name, word)
+        score, dist = scorer.predict_severity(analysis_path, word)
         
         # Clean up
         if os.path.exists(tmp_upload_name):
             os.remove(tmp_upload_name)
+        if tmp_clean_name and os.path.exists(tmp_clean_name):
+            os.remove(tmp_clean_name)
             
         return JSONResponse(content={
             "word": word,
+            "cleaned": clean,
             "score": round(float(score), 2),
             "distance": round(float(dist), 4),
             "verdict": "INCORRECT" if score > 72.0 else "CORRECT" # 72.0 based on previous config
         })
         
     except Exception as e:
+        import traceback
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Error processing audio: {str(e)}")
 
 if __name__ == "__main__":
