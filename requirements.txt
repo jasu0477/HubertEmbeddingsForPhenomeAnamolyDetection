@@ -1,0 +1,13 @@
+torch
+transformers
+librosa
+soundfile
+numpy
+scikit-learn
+tqdm
+fastapi
+uvicorn[standard]
+python-multipart
+noisereduce
+scipy
+pandas

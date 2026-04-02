@@ -4,14 +4,14 @@ import librosa
 import numpy as np
 import soundfile as sf
 import noisereduce as nr
-from scipy.signal import butter, filtfilt
+from scipy.signal import butter, filtfilt, medfilt
 from tqdm import tqdm
 import argparse
 
 # Constants
 TARGET_SR = 16000
 
-def bandpass_filter(data, sr, low=70, high=7500, order=5):
+def bandpass_filter(data, sr, low=80, high=7000, order=5):
     """
     Applies a Butterworth bandpass filter to keep frequencies relevant to human speech.
     """
@@ -22,30 +22,50 @@ def bandpass_filter(data, sr, low=70, high=7500, order=5):
     y = filtfilt(b, a, data)
     return y
 
+def rms_normalize(y, target_rms=0.05):
+    """
+    Normalizes audio to a consistent RMS loudness level (target_rms=0.05).
+    """
+    rms = np.sqrt(np.mean(y**2))
+    if rms > 0:
+        y = y * (target_rms / rms)
+    # Prevent hard clipping if RMS pushes peaks past [-1, 1]
+    return np.clip(y, -1.0, 1.0)
+
 def enhance_audio(y, sr):
     """
-    Applies a pipeline of audio enhancement techniques.
+    Applies a 6-stage pipeline of robust audio enhancement techniques.
     """
-    # 1. Bandpass Filter (Keep Speech Frequencies)
-    y = bandpass_filter(y, sr)
+    # 1. Bandpass Filter (Keep Speech Frequencies safely away from extreme rumble/hiss)
+    y = bandpass_filter(y, sr, low=80, high=7000)
     
-    # 2. Non-Stationary Noise Reduction
-    # This is slower but better for environments where noise changes over time.
-    # prop_decrease=0.9 means we reduce noise by 90% to avoid artifacts.
+    # 2. De-Clicking (Remove digital spikes and microphone pop crackles)
+    y = medfilt(y, kernel_size=3)
+    
+    # 3. Two-Pass Noise Reduction
+    # Pass A: Stationary Noise Reduction (removes constant AC/hum)
+    try:
+        y = nr.reduce_noise(y=y, sr=sr, stationary=True, prop_decrease=0.85)
+    except Exception as e:
+        print(f"Warning: Stationary noise reduction failed: {e}")
+
+    # Pass B: Non-Stationary Noise Reduction (removes transient background noises)
     try:
         y = nr.reduce_noise(
             y=y, 
             sr=sr, 
-            prop_decrease=0.9, 
+            prop_decrease=0.85, 
             stationary=False, 
             n_std_thresh_stationary=1.5
         )
     except Exception as e:
-        print(f"Warning: Noise reduction failed: {e}")
+        print(f"Warning: Non-stationary noise reduction failed: {e}")
 
-    y = librosa.util.normalize(y)
-
-    y, _ = librosa.effects.trim(y, top_db=30)
+    # 4. Aggressive Silence Trimming (snap bounding box accurately to the spoken word)
+    y, _ = librosa.effects.trim(y, top_db=20)
+    
+    # 5. RMS Loudness Normalization (so embeddings encounter uniform signal power)
+    y = rms_normalize(y)
     
     return y
 

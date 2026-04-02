@@ -127,6 +127,33 @@ class PhonologyScorer:
         self.references[word] = final_centroid
         print(f"Reference for '{word}' computed (Refined).")
 
+    def load_reference_dir(self, reference_dir, remove_outliers=True, outlier_percentile=90):
+        """
+        Scan a directory for word subfolders and fit references for each.
+        Expected structure: reference_dir/WORD/*.wav
+        """
+        if not os.path.exists(reference_dir):
+            print(f"Reference directory '{reference_dir}' not found.")
+            return 0
+
+        loaded = 0
+        for word_folder in sorted(os.listdir(reference_dir)):
+            word_path = os.path.join(reference_dir, word_folder)
+            if not os.path.isdir(word_path):
+                continue
+
+            audio_files = glob.glob(os.path.join(word_path, "*.wav"))
+            if not audio_files:
+                continue
+
+            word = word_folder.upper()
+            self.fit_reference(word, audio_files, remove_outliers=remove_outliers,
+                               outlier_percentile=outlier_percentile)
+            loaded += 1
+
+        print(f"Loaded references for {loaded} words from '{reference_dir}'.")
+        return loaded
+
     def predict_severity(self, audio_path, word):
         """
         Returns a severity score (0-100).
@@ -160,8 +187,9 @@ def main():
     parser = argparse.ArgumentParser(description="Calculate phonological deviation severity using HuBERT.")
     parser.add_argument("--word", default="BATH", help="Target word to analyze")
     parser.add_argument("--dir", default=r"CustomDataset/cleaned_dataset/BATH", help="Directory containing audio files")
+    parser.add_argument("--ref-dir", default=None, help="Directory with reference audio (e.g. reference_data/). If set, references are loaded from here instead of from --dir.")
     parser.add_argument("--output", default="severity_scores.csv", help="Output CSV file")
-    parser.add_argument("--threshold", type=float, default=60.0, help="Score threshold for 'Incorrect' label")
+    parser.add_argument("--threshold", type=float, default=40.0, help="Score threshold for 'Incorrect' label")
     
     args = parser.parse_args()
     
@@ -175,15 +203,21 @@ def main():
     all_files = glob.glob(os.path.join(dataset_dir, "*.wav"))
     print(f"Total files in {dataset_dir}: {len(all_files)}")
     
-    # We essentially use ALL files to try and find the majority cluster, 
-    # but strictly speaking we should trust the 'correct' label if we have it for initialization.
-    # If the user says "some without incorrect label may be incorrect", we should likely
-    # trust the majority of files to be correct.
+    # --- Build Reference ---
+    if args.ref_dir:
+        # Use dedicated reference dataset
+        ref_word_dir = os.path.join(args.ref_dir, args.word)
+        if os.path.exists(ref_word_dir):
+            candidate_reference_files = glob.glob(os.path.join(ref_word_dir, "*.wav"))
+            print(f"Using reference_data: {len(candidate_reference_files)} files from {ref_word_dir}")
+        else:
+            print(f"Warning: {ref_word_dir} not found in ref-dir, falling back to test dataset.")
+            candidate_reference_files = [f for f in all_files if "incorrect" not in f.lower()]
+    else:
+        # Fallback: use files from test dir that don't have 'incorrect' in name
+        candidate_reference_files = [f for f in all_files if "incorrect" not in f.lower()]
     
-    # Let's start with files that do NOT have 'incorrect' in name as the candidate pool for reference
-    candidate_reference_files = [f for f in all_files if "incorrect" not in f.lower()]
-    
-    # If candidate pool is too small, fallback to everything (dangerous but needed if no labels exist)
+    # If candidate pool is too small, fallback to everything
     if len(candidate_reference_files) < 3:
          print("Warning: Few 'correct' labelled files found. Using all files for initial reference.")
          candidate_reference_files = all_files

@@ -1,0 +1,25 @@
+# Audio data (too large for git)
+reference_data/**/*.wav
+reference_data/**/*.mp3
+reference_data/**/*.flac
+CustomDataset/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+*.egg-info/
+
+# Temp files
+temp_*.wav
+severity_scores.csv
+analysis_report*.txt
+
+# IDE
+.vscode/
+.idea/
+
+# Results (regenerable)
+results/

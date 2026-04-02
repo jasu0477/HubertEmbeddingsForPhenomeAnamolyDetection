@@ -85,7 +85,7 @@ python clean_audio.py --input "dataset/raw" --output "dataset/clean"
 
 ### 2. Score Pronunciation
 ```bash
-python hubert_scoring.py --word "BATH" --dir "dataset/clean/BATH" --output "results.csv" --threshold 60
+python hubert_scoring.py --word "BATH" --dir "dataset/clean/BATH" --output "results.csv" --threshold 40
 ```
 
 ### 3. Output Format (`csv`)

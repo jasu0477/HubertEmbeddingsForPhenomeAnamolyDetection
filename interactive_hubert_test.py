@@ -18,11 +18,22 @@ except ImportError:
     print("Make sure 'hubert_scoring.py' and 'clean_audio.py' are in this directory.")
     sys.exit(1)
 
-def get_reference_files(word, dataset_base_path):
+def get_reference_files(word, dataset_base_path, reference_data_path=None):
     """
     Finds reference audio files for the given word.
-    Assumes structure: dataset_base_path/WORD/*.wav
+    Checks reference_data/ first, then falls back to dataset_base_path.
     """
+    # --- Try reference_data/ first (clean, correct-only utterances) ---
+    if reference_data_path:
+        for variant in [word, word.upper(), word.lower()]:
+            ref_dir = os.path.join(reference_data_path, variant)
+            if os.path.exists(ref_dir):
+                ref_files = glob.glob(os.path.join(ref_dir, "*.wav"))
+                if ref_files:
+                    print(f"  Using reference_data: {len(ref_files)} files from {ref_dir}")
+                    return ref_dir, ref_files
+
+    # --- Fallback to dataset directory ---
     # Try exact match first
     word_dir = os.path.join(dataset_base_path, word)
     
@@ -58,6 +69,13 @@ def main():
         print(f"Failed to initialize model: {e}")
         return
 
+    # Reference data path (correct utterances only)
+    project_root = os.path.dirname(os.path.abspath(__file__))
+    reference_data = os.path.join(project_root, "reference_data")
+    if not os.path.exists(reference_data):
+        print(f"Note: reference_data/ not found at {reference_data}. Will use test dataset for references.")
+        reference_data = None
+
     dataset_base = r"CustomDataset/cleaned_dataset"
     if not os.path.exists(dataset_base):
         print(f"Warning: Dataset path '{dataset_base}' not found.")
@@ -71,7 +89,7 @@ def main():
             
         # 1. Prepare Reference
         print(f"Looking for reference files for '{word}'...")
-        word_dir, ref_files = get_reference_files(word, dataset_base)
+        word_dir, ref_files = get_reference_files(word, dataset_base, reference_data)
         
         if not ref_files or len(ref_files) == 0:
             print(f"Error: No reference files found for '{word}' in {dataset_base}")
@@ -118,7 +136,7 @@ def main():
                 score, dist = scorer.predict_severity(prediction_path, word.upper())
                 
                 # Default threshold from hubert_scoring.py seems to be 60.0
-                threshold = 60.0
+                threshold = 40.0
                 verdict = "INCORRECT" if score > threshold else "CORRECT"
                 color = "\033[91m" if verdict == "INCORRECT" else "\033[92m" # Red or Green
                 reset = "\033[0m"

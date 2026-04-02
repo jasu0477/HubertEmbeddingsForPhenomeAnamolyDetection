@@ -15,6 +15,9 @@ from clean_audio import enhance_audio
 # Global variable to hold the model
 scorer = None
 
+# Path to reference audio (correct utterances only)
+REFERENCE_DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reference_data")
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Load the ML model
@@ -22,6 +25,15 @@ async def lifespan(app: FastAPI):
     print("Loading HuBERT model...")
     scorer = PhonologyScorer()
     print("HuBERT model loaded.")
+
+    # Load references from reference_data/
+    if os.path.exists(REFERENCE_DATA_DIR):
+        loaded = scorer.load_reference_dir(REFERENCE_DATA_DIR)
+        print(f"Loaded references for {loaded} words from reference_data/")
+    else:
+        print(f"WARNING: {REFERENCE_DATA_DIR} not found. No references loaded. "
+              "The /api/analyze endpoint will return score 0 for unknown words.")
+
     yield
     # Clean up the ML models and release the resources
     scorer = None
@@ -85,7 +97,7 @@ async def analyze_audio(
             "cleaned": clean,
             "score": round(float(score), 2),
             "distance": round(float(dist), 4),
-            "verdict": "INCORRECT" if score > 72.0 else "CORRECT" # 72.0 based on previous config
+            "verdict": "INCORRECT" if score > 70.0 else "CORRECT" # 40.0 based on new config
         })
         
     except Exception as e:

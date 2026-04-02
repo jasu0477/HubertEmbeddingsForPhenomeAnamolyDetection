@@ -22,7 +22,7 @@ from sklearn.metrics import f1_score, accuracy_score, classification_report
 # ---------------------------------------------------------------------------
 # Add project root so we can import from hubert_scoring
 # ---------------------------------------------------------------------------
-PROJECT_ROOT = r"c:\Users\aryan\college\FinalYear"
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PROJECT_ROOT)
 
 from hubert_scoring import PhonologyScorer
@@ -31,6 +31,7 @@ from hubert_scoring import PhonologyScorer
 # Configuration
 # ---------------------------------------------------------------------------
 DATASET_BASE = os.path.join(PROJECT_ROOT, "CustomDataset", "cleaned_dataset")
+REFERENCE_BASE = os.path.join(PROJECT_ROOT, "reference_data")
 RESULTS_BASE = os.path.join(PROJECT_ROOT, "results")
 
 WORDS = [
@@ -41,7 +42,7 @@ WORDS = [
 
 # Baseline defaults
 BASELINE = {
-    "threshold": 60.0,
+    "threshold": 40.0,
     "outlier_percentile": 90,
     "distance_scale": 0.3,
     "max_length_sec": 5,
@@ -310,17 +311,32 @@ def run_single_experiment(scorer, config, run_dir):
             "ZIPPER": "zipper.mp3.mpeg",
         }
 
-        # Fit reference with experiment-specific outlier_percentile or Professional Audio
+        # Fit reference: prefer reference_data/ if available
+        ref_word_dir = os.path.join(REFERENCE_BASE, word)
+        ref_files_exist = os.path.exists(ref_word_dir) and glob.glob(os.path.join(ref_word_dir, "*.wav"))
+
         if config.get("use_professional_audio", False):
             prof_file = os.path.join(PROJECT_ROOT, "Professional_audio", prof_audio_map.get(word, f"{word.lower()}.mp3.mpeg"))
             if os.path.exists(prof_file):
                 print(f"      Using professional audio reference for {word}")
                 scorer.fit_reference(word, [prof_file], remove_outliers=False)
+            elif ref_files_exist:
+                ref_files = glob.glob(os.path.join(ref_word_dir, "*.wav"))
+                print(f"      Using reference_data for {word} ({len(ref_files)} files)")
+                scorer.fit_reference(word, ref_files,
+                                     remove_outliers=(outlier_percentile < 100),
+                                     outlier_percentile=outlier_percentile)
             else:
                 print(f"      WARNING: Professional audio not found ({prof_file}), falling back to dataset.")
                 scorer.fit_reference(word, candidate_reference_files,
                                      remove_outliers=(outlier_percentile < 100),
                                      outlier_percentile=outlier_percentile)
+        elif ref_files_exist:
+            ref_files = glob.glob(os.path.join(ref_word_dir, "*.wav"))
+            print(f"      Using reference_data for {word} ({len(ref_files)} files)")
+            scorer.fit_reference(word, ref_files,
+                                 remove_outliers=(outlier_percentile < 100),
+                                 outlier_percentile=outlier_percentile)
         else:
             scorer.fit_reference(word, candidate_reference_files,
                                  remove_outliers=(outlier_percentile < 100),
